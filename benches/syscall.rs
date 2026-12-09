@@ -5,19 +5,15 @@
 // http://opensource.org/licenses/MIT>, at your option. This file may not be
 // copied, modified, or distributed except according to those terms.
 #![cfg(target_os = "linux")]
-#![feature(asm, test)]
+#![feature(test)]
 extern crate test;
 
 #[cfg(target_arch = "x86_64")]
 #[bench]
 fn syscall(b: &mut test::Bencher) {
   b.iter(|| unsafe {
-    asm!("movq $$102, %rax\n\
-          syscall"
-         :
-         :
-         : "rax", "rcx"
-         : "volatile");
+    std::arch::asm!("syscall", inout("rax") 102usize => _,
+                    out("rcx") _, out("r11") _);
   });
 }
 
@@ -25,11 +21,6 @@ fn syscall(b: &mut test::Bencher) {
 #[bench]
 fn syscall(b: &mut test::Bencher) {
   b.iter(|| unsafe {
-    asm!("mov $$24, %eax\n\
-          int $$0x80"
-         :
-         :
-         : "eax"
-         : "volatile");
+    std::arch::asm!("int 0x80", inout("eax") 24usize => _);
   });
 }

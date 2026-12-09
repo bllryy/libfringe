@@ -1,8 +1,8 @@
 [package]
-authors = ["edef <edef@edef.eu>"]
+authors = ["lily <lilygoscha@gmail.com>"]
 name = "fringe"
 description = "safe, lightweight userland context switches"
-version = "1.2.1"
+version = "2.0.0"
 license = "Apache-2.0/MIT"
 homepage = "https://github.com/edef1c/libfringe"
 repository = "https://github.com/edef1c/libfringe"
@@ -15,11 +15,8 @@ libc = "0.2.14"
 optional = true
 version = "1.0.0"
 
-[target.'cfg(unix)'.dev-dependencies]
-packed_simd = "0.3.3"
-
 [features]
-default = ["alloc", "valgrind"]
+default = ["alloc"]
 alloc = []
 valgrind = ["valgrind_request"]
 

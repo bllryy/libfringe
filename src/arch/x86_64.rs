@@ -46,7 +46,6 @@
 // * The 1st init trampoline tells the unwinder to restore %rbp and its return
 //   address from the stack frame at %rbp (in the parent stack), thus continuing
 //   unwinding at the swap call site instead of falling off the end of context stack.
-use core::mem;
 use stack::Stack;
 
 pub const STACK_ALIGNMENT: usize = 16;
@@ -55,87 +54,119 @@ pub const STACK_ALIGNMENT: usize = 16;
 #[repr(transparent)]
 pub struct StackPointer(*mut usize);
 
-pub unsafe fn init(stack: &Stack, f: unsafe extern "C" fn(usize, StackPointer) -> !) -> StackPointer {
-  #[cfg(not(target_vendor = "apple"))]
-  #[naked]
-  unsafe extern "C" fn trampoline_1() {
-    asm!(
-      r#"
-        # gdb has a hardcoded check that rejects backtraces where frame addresses
-        # do not monotonically decrease. It is turned off if the function is called
-        # "__morestack" and that is hardcoded. So, to make gdb backtraces match
-        # the actual unwinder behavior, we call ourselves "__morestack" and mark
-        # the symbol as local; it shouldn't interfere with anything.
-      __morestack:
-      .local __morestack
+// Stack layout of a suspended context, from the saved stack pointer upwards:
+//
+//   [sp+0]  saved %r15
+//   [sp+8]  saved %r14
+//   [sp+16] saved %r13
+//   [sp+24] saved %r12
+//   [sp+32] saved %rbx
+//   [sp+40] saved %rbp   <- this address is what gets written to the CFA slot
+//   [sp+48] return address
+//
+// The switch is an ordinary `extern "C-unwind"` call into the naked
+// `swap_trampoline`, rather than inline `asm!`: that way the compiler knows that
+// a panic in the other context may unwind out of it and emits landing pads
+// (inline asm that may unwind is not stable yet). It also means only the
+// callee-saved registers have to be preserved by hand.
 
-        # Set up the first part of our DWARF CFI linking stacks together. When
-        # we reach this function from unwinding, %rbp will be pointing at the bottom
-        # of the parent linked stack. This link is set each time swap() is called.
-        # When unwinding the frame corresponding to this function, a DWARF unwinder
-        # will use %rbp+16 as the next call frame address, restore return address
-        # from CFA-8 and restore %rbp from CFA-16. This mirrors what the second half
-        # of `swap_trampoline` does.
-        .cfi_def_cfa %rbp, 16
-        .cfi_offset %rbp, -16
+#[cfg(not(target_vendor = "apple"))]
+#[unsafe(naked)]
+unsafe extern "C-unwind" fn trampoline_1() {
+  core::arch::naked_asm!(
+    r#"
+      .cfi_startproc
+      # gdb has a hardcoded check that rejects backtraces where frame addresses
+      # do not monotonically decrease. It is turned off if the function is called
+      # "__morestack" and that is hardcoded. So, to make gdb backtraces match
+      # the actual unwinder behavior, we call ourselves "__morestack" and mark
+      # the symbol as local; it shouldn't interfere with anything.
+    __morestack:
+    .local __morestack
 
-        # This nop is here so that the initial swap doesn't return to the start
-        # of the trampoline, which confuses the unwinder since it will look for
-        # frame information in the previous symbol rather than this one. It is
-        # never actually executed.
-        nop
+      # Set up the first part of our DWARF CFI linking stacks together. When
+      # we reach this function from unwinding, %rbp will be pointing at the bottom
+      # of the parent linked stack. This link is set each time swap() is called.
+      # When unwinding the frame corresponding to this function, a DWARF unwinder
+      # will use %rbp+16 as the next call frame address, restore return address
+      # from CFA-8, %rbp from CFA-16 and the other callee-saved registers below
+      # that. This mirrors what `swap_trampoline` pushes.
+      .cfi_def_cfa %rbp, 16
+      .cfi_offset %rbp, -16
+      .cfi_offset %rbx, -24
+      .cfi_offset %r12, -32
+      .cfi_offset %r13, -40
+      .cfi_offset %r14, -48
+      .cfi_offset %r15, -56
 
-        # Stack unwinding in some versions of libunwind doesn't seem to like
-        # 1-byte symbols, so we add a second nop here. This instruction isn't
-        # executed either, it is only here to pad the symbol size.
-        nop
+      # This nop is here so that the initial swap doesn't return to the start
+      # of the trampoline, which confuses the unwinder since it will look for
+      # frame information in the previous symbol rather than this one. It is
+      # never actually executed.
+      nop
 
-      .Lend:
-      .size __morestack, .Lend-__morestack
-      "#
-      : : : : "volatile")
-  }
+      # Stack unwinding in some versions of libunwind doesn't seem to like
+      # 1-byte symbols, so we add a second nop here. This instruction isn't
+      # executed either, it is only here to pad the symbol size.
+      nop
 
-  #[cfg(target_vendor = "apple")]
-  #[naked]
-  unsafe extern "C" fn trampoline_1() {
-    asm!(
-      r#"
-      # Identical to the above, except avoids .local/.size that aren't available on Mach-O.
-      __morestack:
-      .private_extern __morestack
-        .cfi_def_cfa %rbp, 16
-        .cfi_offset %rbp, -16
-        nop
-        nop
-      "#
-      : : : : "volatile")
-  }
+    .Lmorestack_end:
+    .size __morestack, .Lmorestack_end-__morestack
+      .cfi_endproc
+    "#,
+    options(att_syntax))
+}
 
-  #[naked]
-  unsafe extern "C" fn trampoline_2() {
-    asm!(
-      r#"
-        # Set up the second part of our DWARF CFI.
-        # When unwinding the frame corresponding to this function, a DWARF unwinder
-        # will restore %rbp (and thus CFA of the first trampoline) from the stack slot.
-        # This stack slot is updated every time swap() is called to point to the bottom
-        # of the stack of the context switch just switched from.
-        .cfi_def_cfa %rbp, 16
-        .cfi_offset %rbp, -16
+#[cfg(target_vendor = "apple")]
+#[unsafe(naked)]
+unsafe extern "C-unwind" fn trampoline_1() {
+  core::arch::naked_asm!(
+    r#"
+      .cfi_startproc
+    # Identical to the above, except avoids .local/.size that aren't available on Mach-O.
+    __morestack:
+    .private_extern __morestack
+      .cfi_def_cfa %rbp, 16
+      .cfi_offset %rbp, -16
+      .cfi_offset %rbx, -24
+      .cfi_offset %r12, -32
+      .cfi_offset %r13, -40
+      .cfi_offset %r14, -48
+      .cfi_offset %r15, -56
+      nop
+      nop
+      .cfi_endproc
+    "#,
+    options(att_syntax))
+}
 
-        # This nop is here so that the return address of the swap trampoline
-        # doesn't point to the start of the symbol. This confuses gdb's backtraces,
-        # causing them to think the parent function is trampoline_1 instead of
-        # trampoline_2.
-        nop
+#[unsafe(naked)]
+unsafe extern "C-unwind" fn trampoline_2() {
+  core::arch::naked_asm!(
+    r#"
+      .cfi_startproc
+      # Set up the second part of our DWARF CFI.
+      # When unwinding the frame corresponding to this function, a DWARF unwinder
+      # will restore %rbp (and thus CFA of the first trampoline) from the stack slot.
+      # This stack slot is updated every time swap() is called to point to the bottom
+      # of the stack of the context switch just switched from.
+      .cfi_def_cfa %rbp, 16
+      .cfi_offset %rbp, -16
 
-        # Call the provided function.
-        call    *16(%rsp)
-      "#
-      : : : : "volatile")
-  }
+      # This nop is here so that the return address of the swap trampoline
+      # doesn't point to the start of the symbol. This confuses gdb's backtraces,
+      # causing them to think the parent function is trampoline_1 instead of
+      # trampoline_2.
+      nop
 
+      # Call the provided function.
+      call    *16(%rsp)
+      .cfi_endproc
+    "#,
+    options(att_syntax))
+}
+
+pub unsafe fn init(stack: &dyn Stack, f: unsafe extern "C-unwind" fn(usize, StackPointer) -> !) -> StackPointer {
   unsafe fn push(sp: &mut StackPointer, val: usize) {
     sp.0 = sp.0.offset(-1);
     *sp.0 = val
@@ -143,7 +174,7 @@ pub unsafe fn init(stack: &Stack, f: unsafe extern "C" fn(usize, StackPointer) -
 
   // We set up the stack in a somewhat special way so that to the unwinder it
   // looks like trampoline_1 has called trampoline_2, which has in turn called
-  // swap::trampoline.
+  // swap_trampoline.
   //
   // There are 2 call frames in this setup, each containing the return address
   // followed by the %rbp value for that frame. This setup supports unwinding
@@ -152,27 +183,85 @@ pub unsafe fn init(stack: &Stack, f: unsafe extern "C" fn(usize, StackPointer) -
   let mut sp = StackPointer(stack.base() as *mut usize);
 
   push(&mut sp, 0 as usize); // Padding to ensure the stack is properly aligned
-  push(&mut sp, f as usize); // Function that trampoline_2 should call
+  push(&mut sp, f as *const () as usize); // Function that trampoline_2 should call
 
-  // Call frame for trampoline_2. The CFA slot is updated by swap::trampoline
+  // Call frame for trampoline_2. The CFA slot is updated by swap_trampoline
   // each time a context switch is performed.
-  push(&mut sp, trampoline_1 as usize + 2); // Return after the 2 nops
+  push(&mut sp, trampoline_1 as *const () as usize + 2); // Return after the 2 nops
   push(&mut sp, 0xdeaddeaddead0cfa);        // CFA slot
 
-  // Call frame for swap::trampoline. We set up the %rbp value to point to the
+  // Call frame for swap_trampoline. We set up the %rbp value to point to the
   // parent call frame.
   let frame = sp;
-  push(&mut sp, trampoline_2 as usize + 1); // Entry point, skip initial nop
+  push(&mut sp, trampoline_2 as *const () as usize + 1); // Entry point, skip initial nop
   push(&mut sp, frame.0 as usize);          // Pointer to parent call frame
+  for _ in 0..5 { push(&mut sp, 0) }        // Initial %rbx, %r12-%r15
 
   sp
 }
 
+#[repr(C)]
+struct SwapResult(usize, *mut usize);
+
+// Arguments: %rdi = value to pass, %rsi = stack pointer of the new context,
+// %rdx = CFA slot of the new stack. Returns the passed value in %rax and the
+// stack pointer of the context that switched away in %rdx. The same values are
+// also left in %rdi and %rsi, which is how trampoline_2 hands them to the
+// context function as its arguments.
+#[unsafe(naked)]
+unsafe extern "C-unwind" fn swap_trampoline(_arg: usize, _new_sp: *mut usize,
+                                            _new_cfa: *mut usize) -> SwapResult {
+  core::arch::naked_asm!(
+    r#"
+      .cfi_startproc
+      # Save frame pointer explicitly; the unwinder uses it to find CFA of
+      # the caller, and so it has to have the correct value immediately after
+      # the call instruction that invoked the trampoline.
+      pushq   %rbp
+      .cfi_adjust_cfa_offset 8
+      .cfi_rel_offset %rbp, 0
+
+      # Link the call stacks together by writing the current stack bottom
+      # address to the CFA slot in the new stack.
+      movq    %rsp, (%rdx)
+
+      # Save the remaining callee-saved registers.
+      pushq   %rbx
+      pushq   %r12
+      pushq   %r13
+      pushq   %r14
+      pushq   %r15
+
+      # Switch to the new stack, keeping the old stack pointer in %rsi/%rdx
+      # and the passed value in %rdi/%rax.
+      movq    %rsp, %rax
+      movq    %rsi, %rsp
+      movq    %rax, %rsi
+      movq    %rax, %rdx
+      movq    %rdi, %rax
+
+      # Restore callee-saved registers of the new context.
+      popq    %r15
+      popq    %r14
+      popq    %r13
+      popq    %r12
+      popq    %rbx
+      popq    %rbp
+
+      # Return into the new context. Use `pop` and `jmp` instead of a `ret`
+      # to avoid return address mispredictions (~8ns per `ret` on Ivy Bridge).
+      popq    %rcx
+      jmpq    *%rcx
+      .cfi_endproc
+    "#,
+    options(att_syntax))
+}
+
 #[inline(always)]
 pub unsafe fn swap(arg: usize, new_sp: StackPointer,
-                   new_stack: Option<&Stack>) -> (usize, StackPointer) {
+                   new_stack: Option<&dyn Stack>) -> (usize, StackPointer) {
   // Address of the topmost CFA stack slot.
-  let mut dummy: usize = mem::uninitialized();
+  let mut dummy: usize = 0;
   let new_cfa = if let Some(new_stack) = new_stack {
     (new_stack.base() as *mut usize).offset(-4)
   } else {
@@ -180,57 +269,6 @@ pub unsafe fn swap(arg: usize, new_sp: StackPointer,
     &mut dummy
   };
 
-  let ret: usize;
-  let ret_sp: *mut usize;
-  asm!(
-    r#"
-        # Push the return address
-        leaq    0f(%rip), %rax
-        pushq   %rax
-
-        # Save frame pointer explicitly; the unwinder uses it to find CFA of
-        # the caller, and so it has to have the correct value immediately after
-        # the call instruction that invoked the trampoline.
-        pushq   %rbp
-
-        # Link the call stacks together by writing the current stack bottom
-        # address to the CFA slot in the new stack.
-        movq    %rsp, (%rcx)
-
-        # Pass the stack pointer of the old context to the new one.
-        movq    %rsp, %rsi
-
-        # Load stack pointer of the new context.
-        movq    %rdx, %rsp
-
-        # Restore frame pointer of the new context.
-        popq    %rbp
-
-        # Return into the new context. Use `pop` and `jmp` instead of a `ret`
-        # to avoid return address mispredictions (~8ns per `ret` on Ivy Bridge).
-        popq    %rax
-        jmpq    *%rax
-
-      0:
-    "#
-    : "={rdi}" (ret)
-      "={rsi}" (ret_sp)
-    : "{rdi}" (arg)
-      "{rdx}" (new_sp.0)
-      "{rcx}" (new_cfa)
-    : "rax",   "rbx",   "rcx",   "rdx", /*"rsi",   "rdi",   "rbp",   "rsp",*/
-      "r8",    "r9",    "r10",   "r11",   "r12",   "r13",   "r14",   "r15",
-      "mm0",   "mm1",   "mm2",   "mm3",   "mm4",   "mm5",   "mm6",   "mm7",
-      "xmm0",  "xmm1",  "xmm2",  "xmm3",  "xmm4",  "xmm5",  "xmm6",  "xmm7",
-      "xmm8",  "xmm9",  "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15",
-      "xmm16", "xmm17", "xmm18", "xmm19", "xmm20", "xmm21", "xmm22", "xmm23",
-      "xmm24", "xmm25", "xmm26", "xmm27", "xmm28", "xmm29", "xmm30", "xmm31",
-      "cc", "dirflag", "fpsr", "flags", "memory"
-      // Ideally, we would set the LLVM "noredzone" attribute on this function
-      // (and it would be propagated to the call site). Unfortunately, rustc
-      // provides no such functionality. Fortunately, by a lucky coincidence,
-      // the "alignstack" LLVM inline assembly option does exactly the same
-      // thing on x86_64.
-    : "volatile", "alignstack");
+  let SwapResult(ret, ret_sp) = swap_trampoline(arg, new_sp.0, new_cfa);
   (ret, StackPointer(ret_sp))
 }
