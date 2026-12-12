@@ -1,16 +1,10 @@
 [![crates][crates-badge]][crates-url]
-[![travis][travis-badge]][travis-url]
-[![rustdoc][rustdoc-badge]][rustdoc-url]
-[![irccloud][irccloud-badge]][irccloud-url]
+[![docs.rs][docsrs-badge]][docsrs-url]
 
 [crates-badge]: https://img.shields.io/crates/v/fringe.svg?style=flat-square
 [crates-url]: https://crates.io/crates/fringe
-[travis-badge]: https://img.shields.io/travis/edef1c/libfringe/master.svg?style=flat-square&label=travis
-[travis-url]: https://travis-ci.org/edef1c/libfringe
-[rustdoc-badge]: https://img.shields.io/badge/docs-rustdoc-brightgreen.svg?style=flat-square
-[rustdoc-url]: https://edef1c.github.io/libfringe
-[irccloud-badge]: https://img.shields.io/badge/IRC-%23libfringe-1e72ff.svg?style=flat-square
-[irccloud-url]: https://www.irccloud.com/invite?channel=%23libfringe&hostname=irc.mozilla.org&port=6697&ssl=1
+[docsrs-badge]: https://docs.rs/fringe/badge.svg
+[docsrs-url]: https://docs.rs/fringe/latest/fringe/
 
 # libfringe
 
@@ -20,17 +14,17 @@ without relying on kernel services. It can be used in hosted environments
 
 It provides the following safe abstractions:
   * an implementation of generators,
-    [Generator](https://edef1c.github.io/libfringe/fringe/generator/struct.Generator.html).
+    [Generator](https://docs.rs/fringe/latest/fringe/generator/struct.Generator.html).
 
 It also provides the necessary low-level building blocks:
   * a trait that can be implemented by stack allocators,
-    [Stack](https://edef1c.github.io/libfringe/fringe/trait.Stack.html);
+    [Stack](https://docs.rs/fringe/latest/fringe/trait.Stack.html);
   * a wrapper for using slice references as stacks,
-    [SliceStack](https://edef1c.github.io/libfringe/fringe/struct.SliceStack.html);
+    [SliceStack](https://docs.rs/fringe/latest/fringe/struct.SliceStack.html);
   * a stack allocator based on `Box<[u8]>`,
-    [OwnedStack](https://edef1c.github.io/libfringe/fringe/struct.OwnedStack.html);
+    [OwnedStack](https://docs.rs/fringe/latest/fringe/struct.OwnedStack.html);
   * a stack allocator based on anonymous memory mappings with guard pages,
-    [OsStack](https://edef1c.github.io/libfringe/fringe/struct.OsStack.html).
+    [OsStack](https://docs.rs/fringe/latest/fringe/struct.OsStack.html).
 
 libfringe emphasizes safety and correctness, and goes to great lengths to never
 violate the platform ABI.
@@ -57,7 +51,7 @@ fn main() {
 
 ## Performance
 
-libfringe does context switches in 3ns flat on x86 and x86_64!
+libfringe does context switches in ~6ns flat on x86_64.
 
 ```
 test swap ... bench:         6 ns/iter (+/- 0)
@@ -117,10 +111,12 @@ there should be at least 8 KiB of free stack space, or panicking will result in 
 
 ## Limitations
 
-The architectures currently supported are: x86, x86_64, aarch64, or1k.
+The architectures currently supported are: x86_64 only.
 
-The platforms currently supported are: bare metal, Linux (any libc),
-FreeBSD, DragonFly BSD, macOS.
+x86, aarch64, and or1k are not supported in 2.0.0.
+
+The platforms currently supported are: Linux (any libc), macOS, bare metal x86_64.
+
 Windows is not supported (see [explanation](#windows-compatibility) below).
 
 ## Installation
@@ -130,31 +126,33 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies.fringe]
-version = "1.2.1"
+version = "2.0.0"
 ```
 
-To use libfringe on a bare-metal target, add the `no-default-features` key:
+To use libfringe on a bare-metal target, add the `default-features` key:
 
 ```toml
 [dependencies.fringe]
-version = "1.2.1"
-no-default-features = true
+version = "2.0.0"
+default-features = false
 ```
 
 ### Feature flags
 
 [Cargo's feature flags]: http://doc.crates.io/manifest.html#the-[features]-section
 libfringe provides some optional features through [Cargo's feature flags].
-Currently, all of them are enabled by default.
+The `alloc` feature is enabled by default.
+The `valgrind` feature is currently broken on modern stable Rust.
 
 #### `alloc`
 
 This flag enables dependency on the `alloc` crate, which is required for
-the [OwnedStack](https://edef1c.github.io/libfringe/fringe/struct.OwnedStack.html).
+the [OwnedStack](https://docs.rs/fringe/latest/fringe/struct.OwnedStack.html).
 
 #### `valgrind`
 
 This flag enables [Valgrind] integration. libfringe will register context stacks with Valgrind.
+Note: This feature is currently broken on modern stable Rust.
 
 [Valgrind]: http://valgrind.org
 
