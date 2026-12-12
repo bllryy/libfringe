@@ -181,37 +181,6 @@ where the generator function was resumed the last time.
 
 [dwarf]: http://dwarfstd.org
 
-## Windows compatibility
-
-As was said, libfringe emphasizes following the platform ABI. On Windows, the platform ABI
-does not allow moving the stack pointer from the range designated by the OS during thread creation.
-Therefore, the technique used by libfringe on *nix platforms is not applicable, and libfringe
-does not provide Windows support.
-
-You might ask, "but what about [mioco][]?" The mioco library uses the [context][] library to
-implement context switches, which is little more than a wrapper of [boost::context][boostcontext].
-The boost::context library changes undocumented fields in the [TIB][] during every context switch
-to try and work around the restrictions placed by the Windows platform ABI. This has
-[failed before][tibfail] and it is bound to fail again, breaking existing code that uses
-boost::context in unexpected and complicated ways. The authors of libfringe consider this
-unacceptable.
-
-[mioco]: https://github.com/dpc/mioco
-[context]: https://github.com/zonyitoo/context-rs
-[boostcontext]: http://www.boost.org/doc/libs/1_60_0/libs/context/doc/html/context/overview.html
-[TIB]: https://en.wikipedia.org/wiki/Win32_Thread_Information_Block
-[tibfail]: https://svn.boost.org/trac/boost/ticket/8544
-
-The only supported way to implement user-mode context switching on Windows is [fibers][].
-There are no reasons the safe abstractions provided by libfringe could not be implemented on top
-of that; it is simply not yet done. This should be straightforward and an implementation is
-welcome. Note that while [UMS threads][] are capable of providing user-mode context switching,
-they involve managing scheduler threads to run UMS threads on, which is incompatible with
-libfringe's design.
-
-[fibers]: https://msdn.microsoft.com/en-us/library/windows/desktop/ms682661(v=vs.85).aspx
-[UMS threads]: https://msdn.microsoft.com/en-us/library/windows/desktop/dd627187(v=vs.85).aspx
-
 ## License
 
 Licensed under either of
