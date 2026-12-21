@@ -13,6 +13,7 @@ use fringe::generator::Generator;
 fn producer() {
   let stack = OsStack::new(0).unwrap();
   let mut gen = Generator::new(stack, move |yielder, ()| {
+    #[allow(clippy::for_unbounded_range)] // Infinite producer; wraparound at usize::MAX is irrelevant.
     for i in 0.. { yielder.suspend(i) }
   });
   assert_eq!(gen.next(), Some(0));

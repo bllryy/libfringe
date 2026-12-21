@@ -62,7 +62,7 @@ fn panic_safety() {
     panic!("foo")
   });
 
-  let mut wrapper = Wrapper { gen: gen };
+  let mut wrapper = Wrapper { gen };
   wrapper.gen.resume(());
 }
 

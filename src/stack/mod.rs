@@ -29,6 +29,11 @@ pub use stack::os::OsStack;
 ///   * Every address between the base and the limit must be readable and writable.
 ///
 /// [align]: constant.STACK_ALIGNMENT.html
+///
+/// # Safety
+///
+/// Implementors must uphold the contract documented above. Violating it can
+/// let the context-switching code read or write memory it must not touch.
 pub unsafe trait Stack {
   /// Returns the base address of the stack.
   /// On all modern architectures, the stack grows downwards,
@@ -47,4 +52,9 @@ pub unsafe trait Stack {
 ///
 ///   * Any access of data at addresses `limit()` to `limit().offset(4096)` must
 ///     abnormally terminate, at least, the thread that performs the access.
+///
+/// # Safety
+///
+/// Implementors must uphold the contracts of `Stack` and of this marker trait
+/// documented above.
 pub unsafe trait GuardedStack {}

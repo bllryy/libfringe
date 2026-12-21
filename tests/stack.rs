@@ -7,7 +7,6 @@
 extern crate fringe;
 
 use std::alloc::{alloc, Layout};
-use std::slice;
 use fringe::{STACK_ALIGNMENT, Stack, SliceStack, OwnedStack, OsStack};
 
 unsafe fn heap_allocate(size: usize, align: usize) -> *mut u8 {
@@ -18,7 +17,7 @@ unsafe fn heap_allocate(size: usize, align: usize) -> *mut u8 {
 fn slice_aligned() {
   unsafe {
     let ptr = heap_allocate(16384, STACK_ALIGNMENT);
-    let mut slice = Box::from_raw(slice::from_raw_parts_mut(ptr, 16384));
+    let mut slice = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, 16384));
     let stack = SliceStack::new(&mut slice[4096..8192]);
     assert_eq!(stack.base() as usize & (STACK_ALIGNMENT - 1), 0);
     assert_eq!(stack.limit() as usize & (STACK_ALIGNMENT - 1), 0);
@@ -29,7 +28,7 @@ fn slice_aligned() {
 fn slice_unaligned() {
   unsafe {
     let ptr = heap_allocate(16384, STACK_ALIGNMENT);
-    let mut slice = Box::from_raw(slice::from_raw_parts_mut(ptr, 16384));
+    let mut slice = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, 16384));
     let stack = SliceStack::new(&mut slice[4097..8193]);
     assert_eq!(stack.base() as usize & (STACK_ALIGNMENT - 1), 0);
     assert_eq!(stack.limit() as usize & (STACK_ALIGNMENT - 1), 0);
@@ -40,7 +39,7 @@ fn slice_unaligned() {
 fn slice_too_small() {
   unsafe {
     let ptr = heap_allocate(STACK_ALIGNMENT, STACK_ALIGNMENT);
-    let mut slice = Box::from_raw(slice::from_raw_parts_mut(ptr, STACK_ALIGNMENT));
+    let mut slice = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, STACK_ALIGNMENT));
     let stack = SliceStack::new(&mut slice[0..1]);
     assert_eq!(stack.base() as usize & (STACK_ALIGNMENT - 1), 0);
     assert_eq!(stack.limit() as usize & (STACK_ALIGNMENT - 1), 0);
@@ -52,7 +51,7 @@ fn slice_too_small() {
 fn slice_too_small_unaligned() {
   unsafe {
     let ptr = heap_allocate(STACK_ALIGNMENT, STACK_ALIGNMENT);
-    let mut slice = Box::from_raw(slice::from_raw_parts_mut(ptr, STACK_ALIGNMENT));
+    let mut slice = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, STACK_ALIGNMENT));
     SliceStack::new(&mut slice[1..2]);
   }
 }

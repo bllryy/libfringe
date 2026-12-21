@@ -182,7 +182,7 @@ pub unsafe fn init(stack: &dyn Stack, f: unsafe extern "C-unwind" fn(usize, Stac
   // such as perf or dtrace.
   let mut sp = StackPointer(stack.base() as *mut usize);
 
-  push(&mut sp, 0 as usize); // Padding to ensure the stack is properly aligned
+  push(&mut sp, 0_usize); // Padding to ensure the stack is properly aligned
   push(&mut sp, f as *const () as usize); // Function that trampoline_2 should call
 
   // Call frame for trampoline_2. The CFA slot is updated by swap_trampoline

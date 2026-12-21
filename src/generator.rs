@@ -104,15 +104,17 @@ impl<'a, Input, Output, Stack> Generator<'a, Input, Output, Stack>
 
   /// Same as `new`, but does not require `stack` to have a guard page.
   ///
-  /// This function is unsafe because the generator function can easily violate
-  /// memory safety by overflowing the stack. It is useful in environments where
-  /// guarded stacks do not exist, e.g. in absence of an MMU.
-  ///
   /// See also the [contract](../trait.Stack.html) that needs to be fulfilled by `stack`.
+  ///
+  /// # Safety
+  ///
+  /// The generator function can easily violate memory safety by overflowing
+  /// the stack. It is useful in environments where guarded stacks do not
+  /// exist, e.g. in absence of an MMU.
   pub unsafe fn unsafe_new<F>(stack: Stack, f: F) -> Generator<'a, Input, Output, Stack>
       where F: FnOnce(&Yielder<Input, Output>, Input) + 'a {
-    unsafe extern "C-unwind" fn generator_wrapper<Input, Output, Stack, F>(env: usize, stack_ptr: StackPointer) -> !
-        where Stack: stack::Stack, F: FnOnce(&Yielder<Input, Output>, Input) {
+    unsafe extern "C-unwind" fn generator_wrapper<Input, Output, F>(env: usize, stack_ptr: StackPointer) -> !
+        where F: FnOnce(&Yielder<Input, Output>, Input) {
       // Retrieve our environment from the callee and return control to it.
       let f = ptr::read(env as *const F);
       let (data, stack_ptr) = arch::swap(0, stack_ptr, None);
@@ -126,7 +128,7 @@ impl<'a, Input, Output, Stack> Generator<'a, Input, Output, Stack>
     }
 
     let stack_id  = debug::StackId::register(&stack);
-    let stack_ptr = arch::init(&stack, generator_wrapper::<Input, Output, Stack, F>);
+    let stack_ptr = arch::init(&stack, generator_wrapper::<Input, Output, F>);
 
     // Transfer environment to the callee.
     let stack_ptr = arch::swap(&f as *const F as usize, stack_ptr, Some(&stack)).1;
@@ -136,7 +138,7 @@ impl<'a, Input, Output, Stack> Generator<'a, Input, Output, Stack>
       state:     State::Runnable,
       stack:     ManuallyDrop::new(stack),
       stack_id:  ManuallyDrop::new(stack_id),
-      stack_ptr: stack_ptr,
+      stack_ptr,
       phantom:   PhantomData
     }
   }
@@ -189,9 +191,15 @@ impl<'a, Input, Output, Stack> Generator<'a, Input, Output, Stack>
 
   /// Extracts the stack from a generator without checking if the generator function has returned.
   /// This will leave any pointers into the generator stack dangling, and won't run destructors.
+  ///
+  /// # Safety
+  ///
+  /// The caller must ensure that no live references or pointers into the
+  /// generator's stack survive, and that dropping the stack without running
+  /// the remaining destructors does not leak or corrupt state.
   pub unsafe fn unsafe_unwrap(mut self) -> Stack {
     ManuallyDrop::drop(&mut self.stack_id);
-    let stack = ptr::read(&mut *self.stack);
+    let stack = ptr::read(&*self.stack);
     mem::forget(self);
     stack
   }

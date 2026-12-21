@@ -2,7 +2,6 @@
 // Copyright (c) whitequark <whitequark@whitequark.org>
 // See the LICENSE file included in this distribution.
 
-use core::slice;
 use alloc::alloc::alloc;
 use alloc::boxed::Box;
 use core::alloc::Layout;
@@ -22,7 +21,7 @@ impl OwnedStack {
                 aligned_size,
                 ::STACK_ALIGNMENT,
             ));
-            OwnedStack(Box::from_raw(slice::from_raw_parts_mut(ptr, aligned_size)))
+            OwnedStack(Box::from_raw(core::ptr::slice_from_raw_parts_mut(ptr, aligned_size)))
         }
     }
 }

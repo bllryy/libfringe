@@ -42,8 +42,8 @@ impl OsStack {
     // Allocate a stack.
     let ptr = unsafe { sys::map_stack(len) }?;
     let stack = OsStack {
-      ptr: ptr,
-      len: len,
+      ptr,
+      len,
     };
 
     // Mark the guard page. If this fails, `stack` will be dropped,
@@ -58,14 +58,14 @@ unsafe impl Stack for OsStack {
   #[inline(always)]
   fn base(&self) -> *mut u8 {
     unsafe {
-      self.ptr.offset(self.len as isize)
+      self.ptr.add(self.len)
     }
   }
 
   #[inline(always)]
   fn limit(&self) -> *mut u8 {
     unsafe {
-      self.ptr.offset(sys::page_size() as isize)
+      self.ptr.add(sys::page_size())
     }
   }
 }
